@@ -2,21 +2,41 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
-  font-family: 'DM Sans', sans-serif;
-  color: #eeeef2;
-  background: #101115;
+  font-family: var(--font-body);
+  color: #202923;
+  background: #f2efe7;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 
-  --bg: #101115;
-  --sidebar: #141519;
-  --surface: #191a20;
-  --surface-hover: #202127;
-  --border: #292a32;
-  --text: #eeeef2;
-  --muted: #858692;
-  --accent: #9278ff;
+  --bg: #f2efe7;
+  --sidebar: #28372d;
+  --surface: #faf9f4;
+  --surface-hover: #efeee7;
+  --border: #dcd9d0;
+  --text: #202923;
+  --muted: #687067;
+  --accent: #b65231;
+  --accent-strong: #405747;
+  --accent-soft: #e7ebe3;
+  --font-body: 'DM Sans', sans-serif;
+  --font-interface: Inter, sans-serif;
+  --font-display: Georgia, 'Times New Roman', serif;
+  --line-height-body: 1.6;
+  --border-width: 1px;
+  --success: #42694c;
+  --warning: #93612d;
+  --danger: #a8442d;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-soft: 0 10px 30px rgba(35, 45, 36, 0.08);
 }
 
 * {
@@ -29,6 +49,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   background: var(--bg);
+  color: var(--text);
 }
 
 button, input {
@@ -42,4 +63,9 @@ a {
 
 button {
   cursor: pointer;
+}
+
+::selection {
+  background: #d9e0d5;
+  color: #202923;
 }

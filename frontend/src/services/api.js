@@ -1,124 +1,111 @@
+function apiUrl(path) { return `/api${path}`; }
 
-const API_URL = import.meta.env.VITE_API_URL ||
-  (import.meta.env.DEV ? "http://127.0.0.1:5000/api" : "");
+let csrfToken = null;
 
-function apiUrl(path) {
-  if (!API_URL) {
-    throw new Error("VITE_API_URL must be set for this deployment.");
+async function getCsrfToken() {
+  if (csrfToken) return csrfToken;
+  const response = await fetch(apiUrl("/auth/csrf"), { credentials: "include" });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.csrf_token) {
+    throw new Error(data.error || "Unable to start a secure session.");
   }
-  return `${API_URL}${path}`;
+  csrfToken = data.csrf_token;
+  return csrfToken;
+}
+
+async function request(path, { method = "GET", body, fallback = "Request failed." } = {}) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(method)) {
+    headers["X-CSRF-Token"] = await getCsrfToken();
+  }
+
+  const response = await fetch(apiUrl(path), {
+    method,
+    credentials: "include",
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || fallback);
+  if (data.csrf_token) csrfToken = data.csrf_token;
+  return data;
+}
+
+export function register(credentials) {
+  return request("/auth/register", { method: "POST", body: credentials, fallback: "Unable to create an account." });
+}
+
+export function login(credentials) {
+  return request("/auth/login", { method: "POST", body: credentials, fallback: "Unable to log in." });
+}
+
+export async function logout() {
+  const result = await request("/auth/logout", { method: "POST", body: {}, fallback: "Unable to log out." });
+  csrfToken = null;
+  return result;
+}
+
+export function getCurrentAccount() {
+  return request("/auth/me", { fallback: "Unable to load your account." });
+}
+
+export function updateAccountProfile(profile) {
+  return request("/auth/profile", { method: "PATCH", body: profile, fallback: "Unable to update your profile." });
 }
 
 export async function getSubjects() {
-  const response = await fetch(apiUrl("/subjects"));
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch subjects");
-  }
-
-  return response.json();
+  return request("/subjects", { fallback: "Failed to fetch subjects." });
 }
 
 export async function addSubject(subject) {
-  const response = await fetch(apiUrl("/subjects"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(subject),
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to add subject");
-  }
-
-  return response.json();
+  return request("/subjects", { method: "POST", body: subject, fallback: "Failed to add subject." });
 }
 
 export async function deleteSubject(id) {
-  const response = await fetch(apiUrl(`/subjects/${id}`), {
-    method: "DELETE",
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to delete subject");
-  }
-
+  await request(`/subjects/${id}`, { method: "DELETE", fallback: "Failed to delete subject." });
   return true;
 }
 
 export async function updateSubject(id, subject) {
-  const response = await fetch(apiUrl(`/subjects/${id}`), {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(subject),
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to update subject");
-  }
-
-  return response.json();
+  return request(`/subjects/${id}`, { method: "PATCH", body: subject, fallback: "Failed to update subject." });
 }
 
-
-export async function getAssignments() {
-  const response = await fetch(apiUrl("/assignments"));
-  if (!response.ok) throw new Error("Failed to fetch assignments");
-  return response.json();
+export function getAssignments() {
+  return request("/assignments", { fallback: "Failed to fetch assignments." });
 }
 
-export async function addAssignment(assignment) {
-  const response = await fetch(apiUrl("/assignments"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(assignment),
-  });
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || "Failed to create assignment");
-  }
-  return response.json();
+export function addAssignment(assignment) {
+  return request("/assignments", { method: "POST", body: assignment, fallback: "Failed to create assignment." });
 }
 
-export async function updateAssignment(id, assignment) {
-  const response = await fetch(apiUrl(`/assignments/${id}`), {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(assignment),
-  });
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || "Failed to update assignment");
-  }
-  return response.json();
+export function updateAssignment(id, assignment) {
+  return request(`/assignments/${id}`, { method: "PATCH", body: assignment, fallback: "Failed to update assignment." });
 }
 
 export async function deleteAssignment(id) {
-  const response = await fetch(apiUrl(`/assignments/${id}`), {
-    method: "DELETE",
-  });
-  if (!response.ok) throw new Error("Failed to delete assignment");
+  await request(`/assignments/${id}`, { method: "DELETE", fallback: "Failed to delete assignment." });
   return true;
 }
 
+export function generateSchedule(scheduleData) {
+  return request("/schedule", { method: "POST", body: scheduleData, fallback: "Failed to generate study plan." });
+}
 
-export async function generateSchedule(scheduleData) {
-  const response = await fetch(apiUrl("/schedule"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(scheduleData),
+export function getStudyPlans() {
+  return request("/schedule", { fallback: "Unable to load saved study plans." });
+}
+
+export async function getAvailability() {
+  const data = await request("/availability", { fallback: "Unable to load study availability." });
+  return data.availability || {};
+}
+
+export async function saveAvailability(availability) {
+  const data = await request("/availability", {
+    method: "PUT",
+    body: { availability },
+    fallback: "Unable to save study availability.",
   });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || "Failed to generate study plan");
-  }
-
-  return response.json();
+  return data.availability;
 }

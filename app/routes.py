@@ -1,11 +1,13 @@
 
 from datetime import date
+from math import isfinite
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from sqlalchemy import text
 
 from app import db
-from app.models import Assignment, Subject
+from app.auth import csrf_protected, login_required
+from app.models import Assignment, StudyPlan, Subject
 from app.scheduler import build_schedule
 
 bp = Blueprint("api", __name__)
@@ -120,7 +122,9 @@ def _parse_assignment(data, partial=False):
             if isinstance(subject_id, bool) or not isinstance(subject_id, int):
                 return None, "subject_id must be an integer"
 
-            subject = db.session.get(Subject, subject_id)
+            subject = Subject.query.filter_by(
+                id=subject_id, user_id=g.current_user.id
+            ).first()
 
             if subject is None:
                 return None, "subject not found"
@@ -153,8 +157,9 @@ def _parse_assignment(data, partial=False):
 # -------------------------
 
 @bp.get("/subjects")
+@login_required
 def list_subjects():
-    subjects = Subject.query.order_by(Subject.name).all()
+    subjects = Subject.query.filter_by(user_id=g.current_user.id).order_by(Subject.name).all()
 
     return jsonify([
         _subject_to_dict(subject)
@@ -163,13 +168,18 @@ def list_subjects():
 
 
 @bp.get("/subjects/<int:subject_id>")
+@login_required
 def get_subject(subject_id):
-    subject = db.get_or_404(Subject, subject_id)
+    subject = Subject.query.filter_by(
+        id=subject_id, user_id=g.current_user.id
+    ).first_or_404()
 
     return jsonify(_subject_to_dict(subject))
 
 
 @bp.post("/subjects")
+@login_required
+@csrf_protected
 def create_subject():
     data = request.get_json(silent=True) or {}
 
@@ -181,12 +191,14 @@ def create_subject():
     if error:
         return jsonify(error=error), 400
 
-    existing = Subject.query.filter_by(name=fields["name"]).first()
+    existing = Subject.query.filter_by(
+        name=fields["name"], user_id=g.current_user.id
+    ).first()
 
     if existing:
         return jsonify(error="subject already exists"), 409
 
-    subject = Subject(**fields)
+    subject = Subject(**fields, user_id=g.current_user.id)
 
     db.session.add(subject)
     db.session.commit()
@@ -195,8 +207,12 @@ def create_subject():
 
 
 @bp.patch("/subjects/<int:subject_id>")
+@login_required
+@csrf_protected
 def update_subject(subject_id):
-    subject = db.get_or_404(Subject, subject_id)
+    subject = Subject.query.filter_by(
+        id=subject_id, user_id=g.current_user.id
+    ).first_or_404()
 
     data = request.get_json(silent=True) or {}
 
@@ -211,7 +227,8 @@ def update_subject(subject_id):
     if "name" in fields:
         existing = Subject.query.filter(
             Subject.name == fields["name"],
-            Subject.id != subject_id
+            Subject.id != subject_id,
+            Subject.user_id == g.current_user.id,
         ).first()
 
         if existing:
@@ -226,8 +243,12 @@ def update_subject(subject_id):
 
 
 @bp.delete("/subjects/<int:subject_id>")
+@login_required
+@csrf_protected
 def delete_subject(subject_id):
-    subject = db.get_or_404(Subject, subject_id)
+    subject = Subject.query.filter_by(
+        id=subject_id, user_id=g.current_user.id
+    ).first_or_404()
 
     if subject.assignments:
         return jsonify(
@@ -245,20 +266,28 @@ def delete_subject(subject_id):
 # -------------------------
 
 @bp.get("/assignments")
+@login_required
 def list_assignments():
-    items = Assignment.query.order_by(Assignment.deadline).all()
+    items = Assignment.query.filter_by(
+        user_id=g.current_user.id
+    ).order_by(Assignment.deadline).all()
 
     return jsonify([a.to_dict() for a in items])
 
 
 @bp.get("/assignments/<int:assignment_id>")
+@login_required
 def get_assignment(assignment_id):
     return jsonify(
-        db.get_or_404(Assignment, assignment_id).to_dict()
+        Assignment.query.filter_by(
+            id=assignment_id, user_id=g.current_user.id
+        ).first_or_404().to_dict()
     )
 
 
 @bp.post("/assignments")
+@login_required
+@csrf_protected
 def create_assignment():
     data = request.get_json(silent=True) or {}
 
@@ -270,7 +299,7 @@ def create_assignment():
     if error:
         return jsonify(error=error), 400
 
-    assignment = Assignment(**fields)
+    assignment = Assignment(**fields, user_id=g.current_user.id)
 
     db.session.add(assignment)
     db.session.commit()
@@ -279,8 +308,12 @@ def create_assignment():
 
 
 @bp.patch("/assignments/<int:assignment_id>")
+@login_required
+@csrf_protected
 def update_assignment(assignment_id):
-    assignment = db.get_or_404(Assignment, assignment_id)
+    assignment = Assignment.query.filter_by(
+        id=assignment_id, user_id=g.current_user.id
+    ).first_or_404()
 
     data = request.get_json(silent=True) or {}
 
@@ -301,8 +334,12 @@ def update_assignment(assignment_id):
 
 
 @bp.delete("/assignments/<int:assignment_id>")
+@login_required
+@csrf_protected
 def delete_assignment(assignment_id):
-    assignment = db.get_or_404(Assignment, assignment_id)
+    assignment = Assignment.query.filter_by(
+        id=assignment_id, user_id=g.current_user.id
+    ).first_or_404()
 
     db.session.delete(assignment)
     db.session.commit()
@@ -314,16 +351,82 @@ def delete_assignment(assignment_id):
 # STUDY SCHEDULER
 # -------------------------
 
+def _parse_availability(value):
+    if not isinstance(value, dict):
+        return None, "availability must be an object of dates and hours"
+
+    parsed = {}
+    for day, raw_hours in value.items():
+        try:
+            parsed_day = date.fromisoformat(day)
+            if isinstance(raw_hours, bool):
+                raise ValueError
+            hours = float(raw_hours)
+        except (TypeError, ValueError):
+            return None, "availability must use YYYY-MM-DD dates and numeric hours"
+
+        if not isfinite(hours) or hours < 0 or hours > 24 or hours * 2 % 1 != 0:
+            return None, "available hours must be from 0 to 24 in half-hour increments"
+        parsed[parsed_day.isoformat()] = hours
+
+    return parsed, None
+
+
+@bp.get("/availability")
+@login_required
+def get_availability():
+    return jsonify(availability=g.current_user.daily_availability or {})
+
+
+@bp.put("/availability")
+@login_required
+@csrf_protected
+def save_availability():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="JSON body must be an object"), 400
+
+    availability, error = _parse_availability(data.get("availability"))
+    if error:
+        return jsonify(error=error), 400
+
+    g.current_user.daily_availability = availability
+    db.session.commit()
+    return jsonify(availability=availability)
+
+
+@bp.get("/schedule")
+@login_required
+def list_study_plans():
+    plans = StudyPlan.query.filter_by(user_id=g.current_user.id).order_by(
+        StudyPlan.created_at.desc(), StudyPlan.id.desc()
+    ).limit(20).all()
+    return jsonify([plan.to_dict() for plan in plans])
+
+
+@bp.get("/schedule/<int:plan_id>")
+@login_required
+def get_study_plan(plan_id):
+    plan = StudyPlan.query.filter_by(
+        id=plan_id, user_id=g.current_user.id
+    ).first_or_404()
+    return jsonify(plan.to_dict())
+
 @bp.post("/schedule")
+@login_required
+@csrf_protected
 def generate_schedule():
     data = request.get_json(silent=True) or {}
 
     try:
         today = date.fromisoformat(data["today"])
 
+        availability_data, error = _parse_availability(data["availability"])
+        if error:
+            return jsonify(error=error), 400
         availability = {
-            date.fromisoformat(day): float(hours)
-            for day, hours in data["availability"].items()
+            date.fromisoformat(day): hours
+            for day, hours in availability_data.items()
         }
 
     except (KeyError, AttributeError, TypeError, ValueError):
@@ -331,7 +434,9 @@ def generate_schedule():
             error="today and availability (date -> hours) are required"
         ), 400
 
-    pending = Assignment.query.filter_by(status="pending").all()
+    pending = Assignment.query.filter_by(
+        status="pending", user_id=g.current_user.id
+    ).all()
 
     sessions, unscheduled = build_schedule(
         pending,
@@ -339,10 +444,23 @@ def generate_schedule():
         today
     )
 
+    serialized_sessions = [
+        {**item, "date": item["date"].isoformat()}
+        for item in sessions
+    ]
+    plan = StudyPlan(
+        user_id=g.current_user.id,
+        today=today,
+        availability=availability_data,
+        sessions=serialized_sessions,
+        unscheduled=unscheduled,
+    )
+    g.current_user.daily_availability = availability_data
+    db.session.add(plan)
+    db.session.commit()
+
     return jsonify(
-        sessions=[
-            {**s, "date": s["date"].isoformat()}
-            for s in sessions
-        ],
+        plan_id=plan.id,
+        sessions=serialized_sessions,
         unscheduled=unscheduled,
     )

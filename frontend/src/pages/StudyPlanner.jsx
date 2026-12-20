@@ -13,6 +13,8 @@ import {
 import {
   generateSchedule,
   getAssignments,
+  getAvailability,
+  saveAvailability,
 } from "../services/api";
 
 function getLocalDate(date) {
@@ -53,7 +55,10 @@ export default function StudyPlanner() {
   useEffect(() => {
     async function loadData() {
       try {
-        const data = await getAssignments();
+        const [data, savedAvailability] = await Promise.all([
+          getAssignments(),
+          getAvailability(),
+        ]);
         setAssignments(data);
 
         let savedDailyHours = 3;
@@ -65,7 +70,7 @@ export default function StudyPlanner() {
         const defaultDailyHours = Number.isFinite(savedDailyHours) && savedDailyHours >= 0 && savedDailyHours <= 24 ? savedDailyHours : 3;
         const initialAvailability = {};
         days.forEach((day) => {
-          initialAvailability[day] = defaultDailyHours;
+          initialAvailability[day] = savedAvailability[day] ?? defaultDailyHours;
         });
 
         setAvailability(initialAvailability);
@@ -230,6 +235,13 @@ export default function StudyPlanner() {
                   onChange={(event) =>
                     handleHoursChange(day, event.target.value)
                   }
+                  onBlur={() => {
+                    if (invalidAvailability) return;
+                    const nextAvailability = Object.fromEntries(
+                      Object.entries(availability).map(([date, hours]) => [date, Number(hours)])
+                    );
+                    saveAvailability(nextAvailability).catch((err) => setError(err.message));
+                  }}
                 />
                 <span>hours</span>
               </div>

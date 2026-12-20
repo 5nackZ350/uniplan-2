@@ -9,15 +9,15 @@
 - Production migrations have been applied through Alembic head `e46c74ea6748`.
 - Production variables are stored in Vercel project settings. Do not copy them into this file or Git.
 
-The API has no authentication today. Subjects and assignments are shared data that anyone can read, add, change, or delete. Use this as a public demo only; do not enter private academic information. Student profile details stay in each browser's local storage and are not part of the database.
+The live deployment is still the earlier unauthenticated version. The authentication, account ownership, and new migration work in this branch has not been deployed yet. Until that upgrade is deployed, subjects and assignments are shared data that anyone can read, add, change, or delete. Do not enter private academic information in the live site.
 
 ## Project setup
 
-The frontend uses `VITE_API_URL=https://uniplan-2-api.vercel.app/api`. Vite variables are public browser configuration; never put credentials or private keys in a `VITE_` variable. `frontend/vercel.json` routes client-side paths back to `index.html` so routes also work on direct visits and refresh.
+The frontend calls its same-origin `/api` path. In development, Vite proxies `/api` to Flask on `127.0.0.1:5000`. In production, `frontend/vercel.json` forwards `/api/*` requests to the Flask Vercel project and sends other routes to `index.html`. The same-origin proxy lets the browser keep the HTTP-only session cookie with the frontend origin. Vercel documents external rewrites as a way to proxy API requests [here](https://vercel.com/docs/routing/rewrites).
 
 The API uses `config.ProductionConfig`, a generated `SECRET_KEY`, the Neon `DATABASE_URL`, and `CORS_ORIGINS=https://uniplan-2.vercel.app`. Vercel runs the Flask WSGI app from `wsgi.py`. `/api/health` checks that the API can query its database.
 
-The migration chain first creates the assignments table, then applies the subjects and assignment relationship migration. The production Neon database is at Alembic head `e46c74ea6748`. Use Alembic migrations for schema changes; do not use `db.create_all()` to update production.
+The live Neon database is at Alembic head `e46c74ea6748`. This branch adds account and ownership migrations through `c7d8e9f0a1b2`; apply them only as part of the authenticated deployment. The migrations preserve legacy records without assigning them to a student. Use Alembic migrations for schema changes; do not use `db.create_all()` to update production.
 
 ## Future deployments
 

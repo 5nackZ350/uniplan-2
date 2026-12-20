@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 
 
 def _database_url():
@@ -20,6 +21,11 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
     CORS_ORIGINS = ["http://localhost:5173"]
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SECURE = False
+    SESSION_COOKIE_SAMESITE = "Lax"
+    PERMANENT_SESSION_LIFETIME = timedelta(days=30)
+    SESSION_REFRESH_EACH_REQUEST = False
 
 
 class ProductionConfig(Config):
@@ -28,6 +34,8 @@ class ProductionConfig(Config):
     SECRET_KEY = os.environ.get("SECRET_KEY")
     SQLALCHEMY_DATABASE_URI = _database_url()
     CORS_ORIGINS = _cors_origins()
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_SAMESITE = "Lax"
 
 
 class TestConfig(Config):

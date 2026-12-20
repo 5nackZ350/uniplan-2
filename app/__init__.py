@@ -23,7 +23,11 @@ def create_app(config_object="config.Config"):
             raise RuntimeError("CORS_ORIGINS must include the deployed frontend origin")
 
     CORS(app, resources={
-        r"/api/*": {"origins": app.config["CORS_ORIGINS"]}
+        r"/api/*": {
+            "origins": app.config["CORS_ORIGINS"],
+            "supports_credentials": True,
+            "allow_headers": ["Content-Type", "X-CSRF-Token"],
+        }
     })
 
     db.init_app(app)
@@ -31,7 +35,9 @@ def create_app(config_object="config.Config"):
 
     from app import models  # noqa: F401
     from app.routes import bp
+    from app.auth import bp as auth_bp
 
     app.register_blueprint(bp, url_prefix="/api")
+    app.register_blueprint(auth_bp, url_prefix="/api/auth")
 
     return app

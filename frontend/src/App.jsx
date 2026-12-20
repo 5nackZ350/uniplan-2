@@ -13,25 +13,73 @@ import {
   Clock3,
   CheckCircle2,
   MoreHorizontal,
+  LogOut,
   GraduationCap,
   Sparkles,
   ChevronRight,
   AlertCircle,
 } from "lucide-react";
 
-import { BrowserRouter, Routes, Route, NavLink } from "react-router-dom";
+import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate, useNavigate } from "react-router-dom";
 import "./App.css";
 import Subjects from "./pages/Subjects";
 import Assignments from "./pages/Assignments";
 import StudyPlanner from "./pages/StudyPlanner";
-import { getAssignments, getSubjects } from "./services/api";
+import { getAssignments, getStudyPlans, getSubjects } from "./services/api";
 import ProfilePage from "./pages/Profile";
 import { readProfile } from "./profileStorage";
+import Landing from "./pages/Landing";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import { AuthProvider } from "./auth/AuthContext";
+import { useAuth } from "./auth/useAuth";
 
-function Sidebar({ profile }) {
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+function initials(name = "Student") {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "S";
+}
+
+function AccountMenu({ variant = "top", picture = "" }) {
+  const [open, setOpen] = useState(false);
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleSignOut() {
+    try { await signOut(); } catch { /* Clear the local signed-in state even if the request fails. */ }
+    setOpen(false);
+    navigate("/", { replace: true });
+  }
+
+  const avatar = picture ? <img src={picture} alt="" /> : initials(user?.name);
+  return (
+    <div className={variant === "sidebar" ? "profile-menu-anchor" : "top-account-anchor"}>
+      {open && <div className="profile-menu account-dropdown" role="menu" aria-label="Account menu">
+        <div className="account-menu-identity"><strong>{user?.name}</strong><span>{user?.email}</span></div>
+        <NavLink role="menuitem" to="/profile" onClick={() => setOpen(false)}>View profile</NavLink>
+        <NavLink role="menuitem" to="/profile?edit=1" onClick={() => setOpen(false)}>Edit profile</NavLink>
+        <NavLink role="menuitem" to="/settings" onClick={() => setOpen(false)}>Account settings</NavLink>
+        <button role="menuitem" className="account-signout" type="button" onClick={handleSignOut}><LogOut size={14} /> Sign out</button>
+      </div>}
+      <button
+        className={variant === "sidebar" ? "profile profile-trigger" : "top-account-trigger"}
+        type="button"
+        aria-label="Open account menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
+      >
+        <span className="avatar">{avatar}</span>
+        {variant === "sidebar" && <span className="profile-info"><strong>{user?.name || "Student"}</strong><span>{user?.major || "Student account"}</span></span>}
+        {variant === "sidebar" && <span className="account-mobile-label">Account</span>}
+        {variant === "sidebar" && <MoreHorizontal size={18} className="profile-more" />}
+      </button>
+    </div>
+  );
+}
+
+function Sidebar({ picture }) {
   const navigation = [
-    { name: "Overview", path: "/", icon: LayoutDashboard },
+    { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { name: "Assignments", path: "/assignments", icon: ClipboardList },
     { name: "Subjects", path: "/subjects", icon: BookOpen },
     { name: "Study Planner", path: "/planner", icon: CalendarDays },
@@ -51,7 +99,7 @@ function Sidebar({ profile }) {
           <NavLink
             key={path}
             to={path}
-            end={path === "/"}
+            end
             className={({ isActive }) =>
               `nav-link ${isActive ? "active" : ""}`
             }
@@ -68,18 +116,7 @@ function Sidebar({ profile }) {
           <span>Settings</span>
         </NavLink>
 
-        <div className="profile-menu-anchor">
-          {profileMenuOpen && <div className="profile-menu" role="menu" aria-label="Student profile menu">
-            <NavLink role="menuitem" to="/profile" onClick={() => setProfileMenuOpen(false)}>View Profile</NavLink>
-            <NavLink role="menuitem" to="/profile?edit=1" onClick={() => setProfileMenuOpen(false)}>Edit Profile</NavLink>
-            <NavLink role="menuitem" to="/settings" onClick={() => setProfileMenuOpen(false)}>Account Settings</NavLink>
-          </div>}
-          <button className="profile profile-trigger" type="button" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)} onKeyDown={(event) => { if (event.key === "Escape") setProfileMenuOpen(false); }}>
-            <span className="avatar">{profile.picture ? <img src={profile.picture} alt="" /> : (profile.name || "Student").trim().charAt(0).toUpperCase() || "S"}</span>
-            <span className="profile-info"><strong>{profile.name || "Student"}</strong><span>{profile.major || "Student profile"}</span></span>
-            <MoreHorizontal size={18} className="profile-more" />
-          </button>
-        </div>
+        <AccountMenu variant="sidebar" picture={picture} />
       </div>
     </aside>
   );
@@ -113,14 +150,16 @@ function EmptyState({ icon: Icon, title, description }) {
 function Dashboard() {
   const [assignments, setAssignments] = useState([]);
   const [subjects, setSubjects] = useState([]);
+  const [studyPlans, setStudyPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([getAssignments(), getSubjects()])
-      .then(([assignmentData, subjectData]) => {
+    Promise.all([getAssignments(), getSubjects(), getStudyPlans()])
+      .then(([assignmentData, subjectData, studyPlanData]) => {
         setAssignments(assignmentData);
         setSubjects(subjectData);
+        setStudyPlans(studyPlanData);
       })
       .catch((err) => setError(err.message || "Unable to load dashboard data."))
       .finally(() => setLoading(false));
@@ -132,6 +171,20 @@ function Dashboard() {
   const overdue = assignments.filter((item) => item.status !== "completed" && item.deadline < today);
   const upcoming = assignments.filter((item) => item.status !== "completed" && item.deadline >= today).sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 5);
   const completion = assignments.length ? Math.round(completed.length / assignments.length * 100) : 0;
+  const latestPlan = studyPlans[0] || null;
+  const plannedHours = latestPlan ? latestPlan.sessions.reduce((sum, session) => sum + Number(session.hours), 0) : 0;
+  const availablePlanHours = latestPlan ? Object.values(latestPlan.availability).reduce((sum, hours) => sum + Number(hours), 0) : 0;
+  const studyProgress = availablePlanHours > 0 ? Math.min(Math.round(plannedHours / availablePlanHours * 100), 100) : 0;
+
+  function activityDate(value) {
+    if (!value) return "";
+    return new Date(value).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
 
   return (
     <main className="main-content">
@@ -147,7 +200,7 @@ function Dashboard() {
           <button className="icon-button" aria-label="Notifications">
             <Bell size={18} />
           </button>
-          <div className="top-avatar">S</div>
+          <AccountMenu variant="top" />
         </div>
       </header>
 
@@ -251,7 +304,21 @@ function Dashboard() {
               <CalendarDays size={17} className="panel-icon" />
             </div>
 
-            <div className="dashboard-productivity"><span>Assignment completion</span><strong>{loading ? "—" : `${completion}%`}</strong><div className="dashboard-completion-track"><span style={{ width: `${completion}%` }} /></div><small>{completed.length} of {assignments.length} assignments completed</small></div>
+            <div className="dashboard-productivity">
+              <span>Assignment completion</span>
+              <strong>{loading ? "—" : `${completion}%`}</strong>
+              <div className="dashboard-completion-track" role="progressbar" aria-label="Assignment completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={completion}><span style={{ width: `${completion}%` }} /></div>
+              <small>{completed.length} of {assignments.length} assignments completed</small>
+            </div>
+
+            <div className="dashboard-productivity dashboard-study-progress">
+              <span>Latest study plan</span>
+              {loading ? <strong>—</strong> : latestPlan ? <>
+                <strong>{studyProgress}%</strong>
+                <div className="dashboard-completion-track" role="progressbar" aria-label="Available study hours scheduled" aria-valuemin="0" aria-valuemax="100" aria-valuenow={studyProgress}><span style={{ width: `${studyProgress}%` }} /></div>
+                <small>{plannedHours.toFixed(1)} of {availablePlanHours.toFixed(1)} available hours planned</small>
+              </> : <p className="dashboard-no-plan">Generate a study plan to see how your schedule uses your available time.</p>}
+            </div>
 
             <button
               className="secondary-button full-button"
@@ -260,6 +327,27 @@ function Dashboard() {
               Open study planner <ArrowUpRight size={15} />
             </button>
           </div>
+        </section>
+
+        <section className="content-panel dashboard-activity-panel" aria-labelledby="recent-activity-heading">
+          <div className="panel-header">
+            <div><h3 id="recent-activity-heading">Recent study plans</h3><p>Your latest plans saved to this account</p></div>
+            <button className="text-button" onClick={() => window.location.href = "/planner"}>Open planner <ArrowUpRight size={14} /></button>
+          </div>
+          {loading ? <p className="dashboard-loading">Loading recent activity…</p> : studyPlans.length === 0 ? (
+            <EmptyState icon={CalendarDays} title="No study plans yet" description="Generate a plan and it will appear here for your account." />
+          ) : (
+            <div className="dashboard-activity-list">
+              {studyPlans.slice(0, 4).map((plan) => {
+                const hours = plan.sessions.reduce((sum, session) => sum + Number(session.hours), 0);
+                return <article className="dashboard-activity-item" key={plan.id}>
+                  <span className="dashboard-activity-icon"><CalendarDays size={17} /></span>
+                  <div className="dashboard-activity-copy"><strong>Study plan generated</strong><span>{activityDate(plan.created_at)} · {plan.sessions.length} {plan.sessions.length === 1 ? "session" : "sessions"} · {hours.toFixed(1)} hours scheduled</span></div>
+                  <ArrowUpRight size={15} className="dashboard-activity-arrow" />
+                </article>;
+              })}
+            </div>
+          )}
         </section>
 
         <section className="dashboard-quick-actions" aria-label="Quick actions">
@@ -303,7 +391,7 @@ function SettingsPage() {
         <div className="topbar-actions">
           <button className="icon-button"><Search size={18} /></button>
           <button className="icon-button"><Bell size={18} /></button>
-          <div className="top-avatar">S</div>
+          <AccountMenu variant="top" />
         </div>
       </header>
 
@@ -336,27 +424,65 @@ function SettingsPage() {
   );
 }
 
-function App() {
-  const [profile, setProfile] = useState(readProfile);
+function ProtectedRoute({ children }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <div className="auth-loading" role="status">Loading your workspace…</div>;
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
+  return children;
+}
 
-  function saveProfile(nextProfile) {
-    localStorage.setItem("uniplan-profile", JSON.stringify(nextProfile));
-    setProfile(nextProfile);
+function AppRoutes({ picture, onSaveProfile }) {
+  const location = useLocation();
+  const { user, loading } = useAuth();
+  const isPublicRoute = ["/", "/login", "/register"].includes(location.pathname);
+
+  return (
+    <div className={`app-layout ${isPublicRoute ? "public-layout" : ""}`}>
+      {!isPublicRoute && !loading && user && <Sidebar picture={picture} />}
+      <Routes>
+        <Route path="/" element={loading ? <div className="auth-loading" role="status">Loading UniPlan…</div> : user ? <Navigate to="/dashboard" replace /> : <Landing />} />
+        <Route path="/login" element={loading ? <div className="auth-loading" role="status">Loading UniPlan…</div> : user ? <Navigate to="/dashboard" replace /> : <Login />} />
+        <Route path="/register" element={loading ? <div className="auth-loading" role="status">Loading UniPlan…</div> : user ? <Navigate to="/dashboard" replace /> : <Register />} />
+        <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+        <Route path="/assignments" element={<ProtectedRoute><Assignments /></ProtectedRoute>} />
+        <Route path="/subjects" element={<ProtectedRoute><Subjects /></ProtectedRoute>} />
+        <Route path="/planner" element={<ProtectedRoute><StudyPlanner /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+        <Route path="/profile" element={<ProtectedRoute><ProfilePage profile={{ ...user, picture }} onSave={onSaveProfile} /></ProtectedRoute>} />
+        <Route path="*" element={<Navigate to={user ? "/dashboard" : "/"} replace />} />
+      </Routes>
+    </div>
+  );
+}
+
+function AuthenticatedApp() {
+  const { updateProfile } = useAuth();
+  const [picture, setPicture] = useState(() => readProfile().picture);
+
+  async function saveProfile(nextProfile) {
+    const updatedUser = await updateProfile({
+      name: nextProfile.name,
+      university: nextProfile.university,
+      faculty: nextProfile.faculty,
+      major: nextProfile.major,
+    });
+    const nextPicture = nextProfile.picture || "";
+    localStorage.setItem("uniplan-profile", JSON.stringify({ picture: nextPicture }));
+    setPicture(nextPicture);
+    return updatedUser;
   }
+
+  return <AppRoutes picture={picture} onSaveProfile={saveProfile} />;
+}
+
+function App() {
 
   return (
     <BrowserRouter>
-      <div className="app-layout">
-        <Sidebar profile={profile} />
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/assignments" element={<Assignments />} />
-        <Route path="/subjects" element={<Subjects />} />
-        <Route path="/planner" element={<StudyPlanner />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/profile" element={<ProfilePage profile={profile} onSave={saveProfile} />} />
-      </Routes>
-      </div>
+      <AuthProvider>
+        <AuthenticatedApp />
+      </AuthProvider>
     </BrowserRouter>
   );
 }
