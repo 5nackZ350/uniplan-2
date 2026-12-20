@@ -3,13 +3,13 @@
 ## Current architecture
 
 - Vercel static hosting for `frontend/` (Hobby is for personal, non-commercial use).
-- Render Web Service for Flask, launched through `Procfile` with Gunicorn.
-- PostgreSQL for shared application data. The API has no authentication today, so use this as a public demo dataset only. Anyone who can reach the API can read, add, change, or delete the shared subjects and assignments. Do not put private academic information in it.
+- Render Free Web Service for Flask, launched with Gunicorn and configured in `render.yaml`.
+- Neon Free PostgreSQL for shared application data. The API has no authentication today, so use this as a public demo dataset only. Anyone who can reach the API can read, add, change, or delete the shared subjects and assignments. Do not put private academic information in it.
 - Student profile details remain in each browser's local storage and are not part of the database.
 
 ## Backend environment
 
-Set these values in the backend host's environment settings. Never commit their real values:
+Render's Blueprint reads these values when you create the service. Enter the Neon connection URL in Render directly; never commit it or share it in chat:
 
 | Variable | Value |
 | --- | --- |
@@ -44,12 +44,12 @@ Provider terms and limits can change; recheck before selecting a paid plan.
 
 ## Deployment sequence
 
-1. Initialize Git after reviewing the staged file list; confirm no `.env`, database, backup, or generated files are staged.
-2. Push to a GitHub repository and connect the repository to Vercel and Render.
-3. Create PostgreSQL and set the backend environment values.
+1. Review the public GitHub repository and confirm no `.env`, database, backup, or generated files were pushed.
+2. Create a Neon Free project and copy its pooled or direct PostgreSQL connection URL privately.
+3. In Render, create a Blueprint from the GitHub repository and enter the Neon URL and the frontend origin when prompted. Choose the Free plan.
 4. Deploy the API and verify `/api/health` returns `{"status":"ok"}`.
-5. Deploy the frontend with `VITE_API_URL` set to the deployed API.
-6. Set the backend `CORS_ORIGINS` to the exact frontend origin and redeploy the API.
+5. Deploy the frontend on Vercel with `VITE_API_URL` set to the deployed API.
+6. If Vercel assigns a different frontend origin, update Render's `CORS_ORIGINS` to that exact origin and redeploy the API.
 7. Test frontend CRUD and schedule requests, direct route refreshes, HTTPS, and database persistence after a backend redeploy.
 
 GitHub, Render, and Vercel accounts must be connected by the project owner. No access tokens or passwords should be shared in chat or committed to the repository.
